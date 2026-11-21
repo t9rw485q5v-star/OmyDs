@@ -40,14 +40,14 @@ class PermissionsTests(unittest.TestCase):
         ui = UI()
         tool = RunCommandTool()
         with patch.object(tool, "run", return_value="ok") as run:
-            result = ToolExecutor([tool], ui).execute(call("run_command", {"command": "ls"}))
+            result = ToolExecutor([tool], ui, direct=True).execute(call("run_command", {"command": "ls"}))
         self.assertEqual(result, "ok")
         self.assertEqual(ui.confirmations, [])
         self.assertNotIn("host", run.call_args.kwargs)
 
     def test_ask_denial_stops_command_and_write(self):
         ui = UI(approval=False)
-        ex = ToolExecutor(AVAILABLE_TOOLS, ui, Mode.ASK)
+        ex = ToolExecutor(AVAILABLE_TOOLS, ui, Mode.ASK, direct=True)
         for item in [call("run_command", {"command": "echo x"}),
                      call("write_file", {"path": "x.txt", "content": "x"})]:
             self.assertIn("拒绝", ex.execute(item))
@@ -58,7 +58,7 @@ class PermissionsTests(unittest.TestCase):
         ui = UI()
         tool = RunCommandTool()
         with patch.object(tool, "run") as run:
-            ex = ToolExecutor([tool], ui)
+            ex = ToolExecutor([tool], ui, direct=True)
             result = ex.execute(call("run_command", {"command": "id", "host": True}))
             run.assert_not_called()
         self.assertIn("不支持参数 host", result)
@@ -71,13 +71,13 @@ class PermissionsTests(unittest.TestCase):
             del args[key]
             item["function"]["arguments"] = json.dumps(args)
             with patch.object(tool, "run") as run:
-                result = ToolExecutor([tool], UI()).execute(item)
+                result = ToolExecutor([tool], UI(), direct=True).execute(item)
                 run.assert_not_called()
             self.assertIn(f"缺少参数 {key}", result)
 
     def test_schemas_do_not_mutate_base_tools(self):
         before = copy.deepcopy(AVAILABLE_TOOLS[0].parameters)
-        schema = ToolExecutor(AVAILABLE_TOOLS, UI()).schemas[0]["function"]["parameters"]
+        schema = ToolExecutor(AVAILABLE_TOOLS, UI(), direct=True).schemas[0]["function"]["parameters"]
         self.assertIn("impact", schema["required"])
         self.assertFalse(schema["additionalProperties"])
         self.assertEqual(AVAILABLE_TOOLS[0].parameters, before)
@@ -85,7 +85,7 @@ class PermissionsTests(unittest.TestCase):
     def test_danger_outside_files_and_return_to_safe(self):
         path = self.root / "outside.txt"
         ui = UI()
-        ex = ToolExecutor(AVAILABLE_TOOLS, ui, Mode.DANGER_FULL)
+        ex = ToolExecutor(AVAILABLE_TOOLS, ui, Mode.DANGER_FULL, direct=True)
         self.assertIn("成功", ex.execute(call("write_file", {"path": str(path), "content": "hello"})))
         self.assertEqual(ex.execute(call(arguments={"path": str(path)})), "hello")
         self.assertEqual(ui.confirmations, [])
@@ -96,7 +96,7 @@ class PermissionsTests(unittest.TestCase):
     def test_danger_host_parameter_is_client_owned(self):
         tool = RunCommandTool()
         with patch.object(tool, "run", return_value="ok") as run:
-            ToolExecutor([tool], UI(), Mode.DANGER_FULL).execute(call("run_command", {"command": "id"}))
+            ToolExecutor([tool], UI(), Mode.DANGER_FULL, direct=True).execute(call("run_command", {"command": "id"}))
         self.assertTrue(run.call_args.kwargs["host"])
         self.assertNotIn("purpose", run.call_args.args[0])
 
@@ -104,7 +104,7 @@ class PermissionsTests(unittest.TestCase):
         client = Mock()
         client.chat.completions.create.side_effect = [RuntimeError("network"), reply(content="ok")]
         ui = UI()
-        ex = ToolExecutor(AVAILABLE_TOOLS, ui)
+        ex = ToolExecutor(AVAILABLE_TOOLS, ui, direct=True)
         messages = [{"role": "system", "content": "base"}]
         self.assertFalse(run_turn(client, {"model": "test"}, messages, ex, ui, "go"))
         new = self.root / "new"
@@ -166,7 +166,7 @@ class PermissionsTests(unittest.TestCase):
             self.assertEqual(security.set_workdir("project"), str(self.workspace))
 
     def test_workspace_dotfiles_are_consistent(self):
-        ex = ToolExecutor(AVAILABLE_TOOLS, UI())
+        ex = ToolExecutor(AVAILABLE_TOOLS, UI(), direct=True)
         self.assertIn("成功", ex.execute(call("write_file", {"path": ".env", "content": "TEST=1"})))
         self.assertEqual(ex.execute(call(arguments={"path": ".env"})), "TEST=1")
 
@@ -174,7 +174,7 @@ class PermissionsTests(unittest.TestCase):
         (self.root / "external").write_text("private")
         (self.workspace / "link").symlink_to(self.root / "external")
         ui = UI(approval=False)
-        self.assertIn("拒绝", ToolExecutor(AVAILABLE_TOOLS, ui).execute(call(arguments={"path": "link"})))
+        self.assertIn("拒绝", ToolExecutor(AVAILABLE_TOOLS, ui, direct=True).execute(call(arguments={"path": "link"})))
         self.assertEqual(len(ui.confirmations), 1)
 
     def test_bwrap_failure_never_falls_back_to_host(self):

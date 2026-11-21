@@ -9,6 +9,7 @@ from prompt_toolkit.auto_suggest import AutoSuggest, Suggestion
 from .permissions import Mode, MODE_LABELS, network_label
 
 COMMANDS = ["/help", "/history", "/return", "/retry", "/permissions ",
+            "/direct on", "/direct off", "/direct status", "/show-file ",
             "/safe", "/danger-full", "/web on", "/web off", "/web status", "/context ",
             "/set-project-root-in ", "/reset-project-root"]
 
@@ -47,6 +48,7 @@ class TerminalUI:
         self.console = Console()
         self.mode = Mode.WORKSPACE
         self.web_enabled = False
+        self.direct = False
         self.session = PromptSession(
             history=CommandOnlyHistory(str(Path.home() / ".omyds_history")),
             auto_suggest=CommandAutoSuggest(), lexer=CommandLexer(),
@@ -63,12 +65,16 @@ class TerminalUI:
         self.mode = mode
         self.web_enabled = web_enabled
 
+    def set_direct(self, enabled):
+        self.direct = enabled
+
     def prompt(self, text):
         if text == "\n >> ":
             style = "danger" if self.mode == Mode.DANGER_FULL else self.mode.value
             label = "safe" if self.mode == Mode.WORKSPACE else self.mode.value
             network = "web" if self.mode == Mode.DANGER_FULL or self.web_enabled else "offline"
-            text = FormattedText([("", "\n"), (f"class:{style}", f"[{label} · {network}]"), ("", " >> ")])
+            route = "direct" if self.direct else "delegate"
+            text = FormattedText([("", "\n"), (f"class:{style}", f"[{label} · {network} · {route}]"), ("", " >> ")])
         return self.session.prompt(text).strip()
 
     def say(self, text, style=None):
@@ -86,6 +92,9 @@ class TerminalUI:
             ("/history", "查看会话历史"),
             ("/return", "返回会话菜单"),
             ("/retry", "继续未完成的请求"),
+            ("/direct on|off|status", "直接操作开关（默认关闭）"),
+            ("/show-file <路径>", "原文只在本地显示，不进入模型上下文"),
+            ("自然语言委派", "如：让侦察员检查 src 中的读取逻辑"),
             ("/permissions", "查看权限与工作区"),
             ("/permissions ask", "写入、命令逐次确认"),
             ("/safe", "工作区自动模式"),
@@ -141,7 +150,10 @@ class TerminalUI:
             ("预计影响", arguments["impact"]),
 
         ]
-        if name == "run_command":
+        if name == "delegate_task":
+            rows += [("角色", "侦察员 · 只读 · 独立上下文"),
+                     ("任务", arguments["task"]), ("申请范围", str(arguments["requested_paths"]))]
+        elif name == "run_command":
             rows += [("目录", str(root)), ("联网权限", network_label(mode, web_enabled)),
                      ("命令", arguments["command"])]
         else:

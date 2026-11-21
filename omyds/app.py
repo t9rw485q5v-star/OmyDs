@@ -9,6 +9,8 @@ from .tools import AVAILABLE_TOOLS
 from .ui import TerminalUI
 from .permissions import Mode
 from .tools.run_command import host_execution_error
+from .subagents import DelegateTaskTool
+from .local_display import show_file
 
 
 def select_session(ui):
@@ -61,13 +63,16 @@ def save_before_leave(ui, name, messages, dirty):
 
 def conversation(ui, client, api, messages, name, chat_config=None):
     executor = ToolExecutor(AVAILABLE_TOOLS, ui)
+    executor.tools["delegate_task"] = DelegateTaskTool(client, api, executor, ui)
     executor.max_context_chars, executor.history_tool_chars = context_settings(chat_config or {})
     dirty = False
     pending = False
     ui.set_mode(executor.mode)
+    ui.set_direct(False)
     ui.say("\n=== 欢迎来到 OmyDs~ ===", style="blue")
     ui.say("已进入对话。/help 查看帮助，/return 返回菜单，exit 退出。")
     ui.show_permissions(executor.mode, security.ALLOWED_ROOT)
+    ui.say("默认委派模式；/direct on 开启直接操作，/show-file <路径> 本地查看原文。", style="dim")
     while True:
         try:
             text = ui.prompt("\n >> ")
@@ -85,6 +90,23 @@ def conversation(ui, client, api, messages, name, chat_config=None):
             ui.help()
         elif command == "/history":
             ui.history(messages)
+        elif command == "/direct":
+            setting = argument.strip().lower()
+            if setting not in {"", "status", "on", "off"}:
+                ui.say("用法：/direct on|off|status")
+                continue
+            if setting in {"on", "off"}:
+                executor.direct = setting == "on"
+                ui.set_direct(executor.direct)
+            ui.say("直接模式：主助手可直接读写和执行命令，仍受当前权限限制。" if executor.direct
+                   else "委派模式：主助手只使用子代理，不能直接读写或执行命令。")
+        elif command == "/show-file":
+            try:
+                show_file(ui, security.ALLOWED_ROOT, argument.strip())
+            except (OSError, ValueError) as exc:
+                ui.say(f"本地展示失败：{exc}")
+            except (KeyboardInterrupt, EOFError):
+                ui.say("已取消本地展示。")
         elif command == "/web":
             setting = argument.strip().lower()
             if setting not in {"", "status", "on", "off"}:

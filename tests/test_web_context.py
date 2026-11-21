@@ -92,7 +92,7 @@ class WebContextTests(unittest.TestCase):
         client.chat.completions.create.side_effect = [
             reply([call("write_file", {"path": "once.txt", "content": "once", "mode": "append"})]),
             RuntimeError("temporary API error"), reply(content="done")]
-        ui = UI(["go", "/web on", "/retry", "exit", "n"])
+        ui = UI(["/direct on", "go", "/web on", "/retry", "exit", "n"])
         messages = []
         conversation(ui, client, {"model": "test"}, messages, None)
         self.assertEqual((self.workspace / "once.txt").read_text(), "once")
@@ -106,7 +106,7 @@ class WebContextTests(unittest.TestCase):
         tool = RunCommandTool()
         for parameter in ("network", "web_enabled", "host"):
             with self.subTest(parameter=parameter), patch.object(tool, "run") as run:
-                result = ToolExecutor([tool], UI()).execute(call("run_command", {
+                result = ToolExecutor([tool], UI(), direct=True).execute(call("run_command", {
                     "command": "true", parameter: True}))
                 self.assertIn("不支持参数", result)
                 run.assert_not_called()
@@ -114,7 +114,7 @@ class WebContextTests(unittest.TestCase):
     def test_executor_network_flag_and_ask_confirmation(self):
         tool = RunCommandTool()
         ui = UI(approval=False)
-        ex = ToolExecutor([tool], ui, Mode.ASK)
+        ex = ToolExecutor([tool], ui, Mode.ASK, direct=True)
         ex.web_enabled = True
         with patch.object(tool, "run", return_value="ok") as run:
             self.assertIn("拒绝", ex.execute(call("run_command", {"command": "true"})))
@@ -244,7 +244,7 @@ class WebContextTests(unittest.TestCase):
     def test_trimming_warns_once_for_unchanged_state_and_keeps_original(self):
         messages = self.history_with_large_tool()
         ui = UI()
-        ex = ToolExecutor([], ui)
+        ex = ToolExecutor([], ui, direct=True)
         ex.max_context_chars = 4000
         ex.history_tool_chars = 1000
         client = self.client()

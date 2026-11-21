@@ -50,6 +50,8 @@ class UI:
     def set_mode(self, mode, web_enabled=False):
         self.mode = mode
         self.web_enabled = web_enabled
+    def set_direct(self, enabled):
+        self.direct = enabled
     def show_permissions(self, mode, root, detailed=False, web_enabled=False):
         self.mode = mode
     def describe_tool(self, *args, **kwargs):
@@ -114,7 +116,7 @@ class RegressionTests(unittest.TestCase):
         tool.description = "read"
         tool.parameters = {"type": "object", "properties": {"path": {"type": "string"}}, "required": []}
         tool.run.return_value = "result"
-        ex = ToolExecutor([tool], ui)
+        ex = ToolExecutor([tool], ui, direct=True)
         messages = [{"role": "system", "content": "s"}]
         self.assertTrue(run_turn(client, {"model": "test"}, messages, ex, ui, "go"))
         self.assertTrue(run_turn(client, {"model": "test"}, messages, ex, ui, "again"))
@@ -129,7 +131,7 @@ class RegressionTests(unittest.TestCase):
         client.chat.completions.create.side_effect = [
             reply([call("unknown")], reasoning=""), reply(content="done")]
         messages = []
-        run_turn(client, {"model": "test"}, messages, ToolExecutor([], UI()), UI(), "go")
+        run_turn(client, {"model": "test"}, messages, ToolExecutor([], UI(), direct=True), UI(), "go")
         sent = client.chat.completions.create.call_args.kwargs["messages"]
         self.assertEqual(next(m for m in sent if m["role"] == "assistant")["reasoning_content"], "")
 
@@ -141,7 +143,7 @@ class RegressionTests(unittest.TestCase):
             reply(content="done")]
         messages = []
         ui = UI()
-        executor = ToolExecutor(AVAILABLE_TOOLS, ui)
+        executor = ToolExecutor(AVAILABLE_TOOLS, ui, direct=True)
         self.assertFalse(run_turn(client, {"model": "test"}, messages, executor, ui, "go"))
         self.assertEqual(messages[-1]["role"], "tool")
         self.assertTrue(run_turn(client, {"model": "test"}, messages, executor, ui))
@@ -151,7 +153,7 @@ class RegressionTests(unittest.TestCase):
         path = self.root / "outside.txt"
         path.write_text("outside")
         ui = UI()
-        ex = ToolExecutor(AVAILABLE_TOOLS, ui)
+        ex = ToolExecutor(AVAILABLE_TOOLS, ui, direct=True)
         for _ in range(2):
             self.assertEqual(ex.execute(call(arguments={"path": "../outside.txt"})), "outside")
         self.assertEqual(len(ui.confirmations), 2)
@@ -159,7 +161,7 @@ class RegressionTests(unittest.TestCase):
 
     def test_denial_never_writes(self):
         ui = UI(approval=False)
-        ex = ToolExecutor(AVAILABLE_TOOLS, ui)
+        ex = ToolExecutor(AVAILABLE_TOOLS, ui, direct=True)
         result = ex.execute(call("write_file", {"path": "../outside.txt", "content": "x"}))
         self.assertIn("拒绝", result)
         self.assertFalse((self.root / "outside.txt").exists())
@@ -167,7 +169,7 @@ class RegressionTests(unittest.TestCase):
     def test_internal_write_no_prompt_and_temp_collision_safe(self):
         (self.workspace / "a.tmp").write_text("keep")
         ui = UI()
-        ex = ToolExecutor(AVAILABLE_TOOLS, ui)
+        ex = ToolExecutor(AVAILABLE_TOOLS, ui, direct=True)
         ex.execute(call("write_file", {"path": "a.txt", "content": "new"}))
         self.assertEqual(ui.confirmations, [])
         self.assertEqual((self.workspace / "a.txt").read_text(), "new")
@@ -178,11 +180,11 @@ class RegressionTests(unittest.TestCase):
         tool.name = "read_file"
         tool.parameters = {"properties": {"path": {"type": "string"}}}
         tool.run.side_effect = RuntimeError("retry failed")
-        result = ToolExecutor([tool], UI()).execute(call(arguments={"path": "../outside.txt"}))
+        result = ToolExecutor([tool], UI(), direct=True).execute(call(arguments={"path": "../outside.txt"}))
         self.assertIn("retry failed", result)
 
     def test_bad_json_and_non_object(self):
-        ex = ToolExecutor(AVAILABLE_TOOLS, UI())
+        ex = ToolExecutor(AVAILABLE_TOOLS, UI(), direct=True)
         for value in ("{", "[]", "null"):
             item = call()
             item["function"]["arguments"] = value
@@ -199,7 +201,7 @@ class RegressionTests(unittest.TestCase):
             call("write_file", {"path": "a.txt", "content": "x"}, id="t2")])
         messages = []
         self.assertFalse(run_turn(client, {"model": "test"}, messages,
-                                  ToolExecutor(AVAILABLE_TOOLS, ui, Mode.ASK), ui, "go"))
+                                  ToolExecutor(AVAILABLE_TOOLS, ui, Mode.ASK, direct=True), ui, "go"))
         validate_messages(messages)
         self.assertFalse((self.workspace / "a.txt").exists())
         self.assertEqual(client.chat.completions.create.call_count, 1)
@@ -261,7 +263,7 @@ class RegressionTests(unittest.TestCase):
         client.chat.completions.create.return_value = reply([call("unknown")])
         messages = []
         self.assertFalse(run_turn(client, {"model": "test"}, messages,
-                                  ToolExecutor([], UI()), UI(), "go", max_steps=2))
+                                  ToolExecutor([], UI(), direct=True), UI(), "go", max_steps=2))
         self.assertEqual(client.chat.completions.create.call_count, 2)
         validate_messages(messages)
 

@@ -36,7 +36,7 @@ class CommandContractTests(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "network"):
             legacy.run({"command": "pwd"}, network=False)
         with self.assertRaisesRegex(ToolCompatibilityError, "实际加载"):
-            ToolExecutor([legacy], UI())
+            ToolExecutor([legacy], UI(), direct=True)
 
     def test_mixed_installation_stops_startup_before_config_or_api(self):
         with patch("omyds.app.AVAILABLE_TOOLS", [LegacyCommandTool()]), \
@@ -57,7 +57,7 @@ class CommandContractTests(unittest.TestCase):
                      patch("omyds.tools.run_command.shutil.which", return_value="/usr/bin/bwrap"), \
                      patch("omyds.tools.run_command.run_process", return_value="退出码: 0\nOK") as process:
                     ui = UI()
-                    executor = ToolExecutor([RunCommandTool()], ui, mode)
+                    executor = ToolExecutor([RunCommandTool()], ui, mode, direct=True)
                     executor.web_enabled = network
                     result = executor.execute(call("run_command", {"command": "pwd"}))
                     self.assertEqual(result, "退出码: 0\nOK")
@@ -73,7 +73,7 @@ class CommandContractTests(unittest.TestCase):
     def test_real_dispatch_never_ignores_sandbox_failure(self):
         with patch("omyds.tools.run_command.shutil.which", return_value=None), \
              patch("omyds.tools.run_command.run_process") as process:
-            executor = ToolExecutor([RunCommandTool()], UI())
+            executor = ToolExecutor([RunCommandTool()], UI(), direct=True)
             executor.web_enabled = True
             result = executor.execute(call("run_command", {"command": "pwd"}))
         process.assert_not_called()
@@ -83,7 +83,7 @@ class CommandContractTests(unittest.TestCase):
     def test_real_online_executor_runs_basic_commands(self):
         if not shutil.which("bwrap", path="/usr/bin:/bin"):
             self.skipTest("未安装 bwrap")
-        executor = ToolExecutor([RunCommandTool()], UI())
+        executor = ToolExecutor([RunCommandTool()], UI(), direct=True)
         executor.web_enabled = True
         probe = executor.execute(call("run_command", {"command": "true"}))
         if "退出码: 0" not in probe:
@@ -102,7 +102,7 @@ class CommandContractTests(unittest.TestCase):
     def test_real_offline_executor_runs_basic_command_when_supported(self):
         if not shutil.which("bwrap", path="/usr/bin:/bin"):
             self.skipTest("未安装 bwrap")
-        executor = ToolExecutor([RunCommandTool()], UI())
+        executor = ToolExecutor([RunCommandTool()], UI(), direct=True)
         probe = executor.execute(call("run_command", {"command": "true"}))
         if "退出码: 0" not in probe:
             self.skipTest("环境不能创建隔离网络：" + probe[:180])

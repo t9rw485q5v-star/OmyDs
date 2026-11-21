@@ -5,6 +5,7 @@ import json
 from . import security
 from .permissions import Mode
 from .context import DEFAULT_MAX_CHARS, DEFAULT_HISTORY_TOOL_CHARS
+from .task_results import compact_result
 
 
 class ToolCompatibilityError(RuntimeError):
@@ -30,21 +31,26 @@ def validate_tool_interfaces(tools):
 
 
 class ToolExecutor:
-    def __init__(self, tools, ui, mode=Mode.WORKSPACE):
+    def __init__(self, tools, ui, mode=Mode.WORKSPACE, *, direct=False):
         self.tools = {tool.name: tool for tool in tools}
         validate_tool_interfaces(self.tools.values())
         self.ui = ui
         self.mode = mode
+        self.direct = direct  # 路由与 safe/danger-full 分开；只能由客户端指令修改。
         self.web_enabled = False
         self.max_context_chars = DEFAULT_MAX_CHARS
         self.history_tool_chars = DEFAULT_HISTORY_TOOL_CHARS
         self.context_notice = None
         self.cancelled = False
+        self.denied_paths = set()
+        self.delegation_blocked = False
 
     @property
     def schemas(self):
         result = []
         for tool in self.tools.values():
+            if not self.direct and tool.name != "delegate_task":
+                continue
             parameters = copy.deepcopy(tool.parameters)
             parameters.setdefault("properties", {}).update({
                 "purpose": {"type": "string", "description": "用简明中文说明本步骤具体要完成什么目标"},
@@ -58,8 +64,11 @@ class ToolExecutor:
         return result
 
     def execute(self, call):
+        name = None
         try:
             name = call["function"]["name"]
+            if not self.direct and name != "delegate_task":
+                return "委派模式禁止主助手直接调用工具；请通过 delegate_task 完成文件任务，不能自行核读。"
             arguments = json.loads(call["function"]["arguments"])
             if not isinstance(arguments, dict):
                 raise ValueError("工具参数必须为 JSON 对象")
@@ -101,8 +110,16 @@ class ToolExecutor:
             if needs_confirmation and not self.ui.confirm_tool(
                 name, arguments, security.ALLOWED_ROOT, outside=outside
             ):
+                if name in {"read_file", "write_file"}:
+                    self.denied_paths.add(security.resolve_path(arguments["path"]))
+                if name == "run_command":
+                    # 无法可靠地从任意 shell 提取被拒绝的文件范围，先暂停本会话委派。
+                    self.delegation_blocked = True
                 return self.denied()
             tool_args = {k: v for k, v in arguments.items() if k not in {"purpose", "impact"}}
+            if name == "delegate_task":
+                # 委派不继承 host/force/network，由子任务策略决定权限。
+                return str(tool.run(tool_args))
             if name == "run_command" and not host:
                 return str(tool.run(tool_args, network=self.web_enabled))
             if host:
@@ -114,6 +131,8 @@ class ToolExecutor:
             self.cancelled = True
             return "用户中断了授权或工具执行；执行状态可能不确定，请先检查，不要直接重做。"
         except Exception as exc:
+            if name == "delegate_task":
+                return compact_result({"status": "failed", "report": f"委派未完成：{exc}"})
             return f"工具执行错误：{type(exc).__name__}: {exc}"
 
     @staticmethod
