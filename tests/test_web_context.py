@@ -58,9 +58,9 @@ class WebContextTests(unittest.TestCase):
                              "记住本轮任务：整理书架")
             validate_messages(request)
         states = [r[0]["content"] for r in requests]
-        for i in (0, 5):
+        for i in (0, 4, 5):
             self.assertIn('"command_network": "disabled"', states[i])
-        for i in (1, 2, 3, 4):
+        for i in (1, 2, 3):
             self.assertIn('"command_network": "host network"', states[i])
         self.assertIn('"permission_mode": "ask"', states[2])
         self.assertIn('"permission_mode": "danger-full"', states[3])

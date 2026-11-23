@@ -100,6 +100,7 @@ def conversation(ui, client, api, messages, name, chat_config=None):
                 ui.set_direct(executor.direct)
             ui.say("直接模式：主助手可直接读写和执行命令，仍受当前权限限制。" if executor.direct
                    else "委派模式：主助手只使用子代理，不能直接读写或执行命令。")
+            ui.say("侦察员始终只读，不随 /direct 或 danger-full 提权。", style="dim")
         elif command == "/show-file":
             try:
                 show_file(ui, security.ALLOWED_ROOT, argument.strip())
@@ -112,15 +113,13 @@ def conversation(ui, client, api, messages, name, chat_config=None):
             if setting not in {"", "status", "on", "off"}:
                 ui.say("用法：/web on|off|status")
                 continue
-            if executor.mode == Mode.DANGER_FULL:
-                ui.say("danger-full 使用宿主机网络；如需断网，请先 /safe，再 /web off。")
-                ui.say(f"沙箱联网设置: {'on' if executor.web_enabled else 'off'}（切回 /safe 后生效）")
-                continue
             if setting in {"on", "off"}:
                 was_enabled = executor.web_enabled
                 executor.web_enabled = setting == "on"
                 if executor.web_enabled and not was_enabled:
-                    ui.say("已允许命令联网（含本机和局域网）；可发送工作区数据，文件边界不变。", style="yellow")
+                    ui.say("情报员可读取公开网页；沙箱命令也允许联网（含本机和局域网），文件边界不变。", style="yellow")
+            if executor.mode == Mode.DANGER_FULL:
+                ui.say("此开关控制情报员和沙箱命令；danger-full 宿主命令仍可联网。如需断网，请 /safe，再 /web off。")
             ui.set_mode(executor.mode, executor.web_enabled)
             ui.show_permissions(executor.mode, security.ALLOWED_ROOT, web_enabled=executor.web_enabled)
         elif command == "/context":

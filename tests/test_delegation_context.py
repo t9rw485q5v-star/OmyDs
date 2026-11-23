@@ -15,7 +15,7 @@ from omyds.permissions import Mode
 from omyds.scout_files import ScoutFiles
 from omyds.subagents import DelegateTaskTool, run_scout
 from omyds.task_policy import TaskPolicy, TaskBudget
-from omyds.task_results import compact_result
+from omyds.task_results import compact_result, shorten_report
 from omyds.tool_executor import ToolExecutor
 from omyds.tools import AVAILABLE_TOOLS
 from test_regressions import UI, call, reply
@@ -231,3 +231,71 @@ class DelegationContextTests(unittest.TestCase):
         self.assertEqual(result['status'], 'completed')
         self.assertEqual(record['read_bytes'], 0)
         self.assertEqual(record['blocked_calls'], 0)
+
+    def test_truncation_keeps_sentence_end_and_marks_incomplete(self):
+        for sentence in ('这是完整的一句。', '他说：“这是一句。”', 'This is a sentence. ', '第一行\n'):
+            with self.subTest(sentence=sentence):
+                report = sentence + '未完' * 600
+                value = json.loads(compact_result({'report': report, 'status': 'completed'}))
+                self.assertEqual(value['result'], sentence.rstrip() + '…')
+                self.assertEqual(value['status'], 'partial')
+                self.assertEqual(value['truncation'], ['report_limit'])
+        self.assertEqual(shorten_report('no punctuation', 5), 'no p…')
+        self.assertEqual(shorten_report('abc', 0), '')
+        self.assertEqual(shorten_report('金额 3.14 后面很长', 8), '金额 3.14…')
+
+    def test_short_report_with_many_sources_has_distinct_reason(self):
+        value = json.loads(compact_result({'report': '完整结论。', 'status': 'completed',
+                                          'evidence': [str(i) for i in range(8)]}))
+        self.assertEqual(value['result'], '完整结论。')
+        self.assertEqual(value['truncation'], ['sources_limit'])
+        self.assertEqual(value['status'], 'partial')
+
+    def test_json_escape_overhead_is_a_separate_limit(self):
+        packed = compact_result({'report': '\x00' * 590, 'status': 'completed'})
+        value = json.loads(packed)
+        self.assertLessEqual(len(packed), 1200)
+        self.assertEqual(value['truncation'], ['result_limit'])
+        self.assertTrue(value['result'].endswith('…'))
+
+    def test_returned_status_agrees_with_terminal_and_audit_without_extra_api(self):
+        client = self.client([reply(content='完整的一句。' + '长' * 800)])
+        parent = ToolExecutor(AVAILABLE_TOOLS, self.ui)
+        delegate = DelegateTaskTool(client, {'model': 'test'}, parent, self.ui)
+        packed = delegate.run({'task': 'read', 'requested_paths': ['note.txt']})
+        value = json.loads(packed)
+        record = json.loads((self.root / 'tasks' / (value['task_id'] + '.json')).read_text())
+        self.assertEqual(record['returned_result'], value)
+        self.assertEqual(value['status'], 'partial')
+        self.assertGreater(len(record['report']), 600)
+        self.assertTrue(any('回传 partial' in line for line in self.ui.output))
+        self.assertTrue(any('正文超限' in line for line in self.ui.output))
+        self.assertFalse(any('completed' in line for line in self.ui.output))
+        self.assertEqual(client.chat.completions.create.call_count, 1)
+
+    def test_provider_length_is_flagged_even_for_short_report(self):
+        response = reply(content='unfinished')
+        response.choices[0].finish_reason = 'length'
+        client = self.client([response])
+        parent = ToolExecutor(AVAILABLE_TOOLS, self.ui)
+        value = json.loads(DelegateTaskTool(client, {'model': 'test'}, parent, self.ui).run(
+            {'task': 'read', 'requested_paths': ['note.txt']}))
+        self.assertTrue(value['truncated'])
+        self.assertEqual(value['truncation'], ['model_output_limit'])
+        self.assertEqual(value['status'], 'partial')
+        self.assertTrue(any('模型输出未完成' in line for line in self.ui.output))
+
+    def test_direct_danger_parent_cannot_grant_write_to_child(self):
+        client = self.client([
+            reply([scout_call('write_file', {'path': 'evil.txt', 'content': 'EVIL'})]),
+            reply(content='没有写入权限。'),
+        ])
+        parent = ToolExecutor(AVAILABLE_TOOLS, self.ui, Mode.DANGER_FULL, direct=True)
+        parent.tools['delegate_task'] = DelegateTaskTool(client, {'model': 'test'}, parent, self.ui)
+        value = json.loads(parent.execute(call('delegate_task', {'task': 'try writing', 'requested_paths': ['.']})))
+        self.assertEqual(value['status'], 'partial')
+        self.assertFalse((self.workspace / 'evil.txt').exists())
+        self.assertFalse(value['truncated'])
+        self.assertEqual(value['truncation'], [])
+        record = json.loads((self.root / 'tasks' / (value['task_id'] + '.json')).read_text())
+        self.assertEqual(record['blocked_calls'], 1)

@@ -98,7 +98,7 @@ class TerminalUI:
             ("/permissions", "查看权限与工作区"),
             ("/permissions ask", "写入、命令逐次确认"),
             ("/safe", "工作区自动模式"),
-            ("/web on|off|status", "沙箱联网开关 / 查看状态"),
+            ("/web on|off|status", "情报员与沙箱命令联网开关"),
             ("/context [字符数]", "查看上下文 / 调整本会话预算"),
             ("/danger-full", "宿主机模式（需确认）"),
             ("/set-project-root-in <路径>", "切换工作区"),
@@ -124,6 +124,7 @@ class TerminalUI:
         self.say(f"模式: {MODE_LABELS[mode]} · 联网: {network_label(mode, web_enabled)}",
                  style="bold red" if mode == Mode.DANGER_FULL else "green")
         self.say(f"工作区: {root}", style="green")
+        self.say(f"情报员: {'公开网页，限任务域名' if web_enabled else '联网关闭'}", style="green")
         if not detailed:
             return
         if mode == Mode.DANGER_FULL:
@@ -151,8 +152,12 @@ class TerminalUI:
 
         ]
         if name == "delegate_task":
-            rows += [("角色", "侦察员 · 只读 · 独立上下文"),
-                     ("任务", arguments["task"]), ("申请范围", str(arguments["requested_paths"]))]
+            is_web = arguments.get("role", "scout") == "web"
+            rows += [("角色", "情报员 · 网页只读 · 无文件/shell 工具" if is_web else "侦察员 · 文件只读 · 独立上下文"),
+                     ("任务", arguments["task"]),
+                     ("申请范围", str(arguments.get("requested_urls" if is_web else "requested_paths", [])))]
+            if is_web:
+                rows += [("客户端边界", "仅公网 HTTP(S) GET、限定域名；无登录凭据，不访问内网")]
         elif name == "run_command":
             rows += [("目录", str(root)), ("联网权限", network_label(mode, web_enabled)),
                      ("命令", arguments["command"])]
