@@ -90,6 +90,15 @@ class WebAgentTests(unittest.TestCase):
         context.wrap_socket.assert_called_once_with(sock, server_hostname='example.com')
         self.assertIs(result, context.wrap_socket.return_value)
 
+    def test_unavailable_socket_family_tries_next_validated_address(self):
+        records = [(socket.AF_INET6, socket.SOCK_STREAM, 6, '', ('2606:4700::1111', 80)),
+                   (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.216.34', 80))]
+        sock = Mock()
+        with patch('omyds.web_fetch.resolve_public', return_value=records), \
+             patch('omyds.web_fetch.socket.socket', side_effect=[OSError('unsupported family'), sock]):
+            self.assertIs(connect_public(urlsplit('http://example.com'), self.budget), sock)
+        sock.connect.assert_called_once_with(records[1][-1])
+
     def test_tls_verification_and_no_keylog_side_effect(self):
         log = self.root / 'keylog'
         with patch.dict(os.environ, {'SSLKEYLOGFILE': str(log)}):
@@ -189,7 +198,7 @@ class WebAgentTests(unittest.TestCase):
             state = request.kwargs['messages'][0]['content']
             self.assertIn('"web_agent_network": ' + ('"public HTTP(S), task domains only"' if i == 0 else '"disabled"'), state)
             self.assertEqual(sum(m['role'] == 'user' for m in request.kwargs['messages']), i + 1)
-        self.assertIn('"command_network": "host network"', requests[1].kwargs['messages'][0]['content'])
+        self.assertIn('"command_network": "disabled"', requests[1].kwargs['messages'][0]['content'])
         self.assertIn('"command_network": "disabled"', requests[2].kwargs['messages'][0]['content'])
 
     def test_web_agent_is_independent_and_injection_cannot_read_local_files(self):
@@ -313,7 +322,7 @@ class HTTPFetchTests(unittest.TestCase):
 
     def test_binary_compressed_status_and_oversize_pages_fail(self):
         for path in ('/pdf', '/compressed', '/404', '/declared-large', '/large'):
-            with self.subTest(path=path), self.assertRaises(ValueError): self.fetch(path)
+            with self.subTest(path=path), self.assertRaises((ValueError, OSError)): self.fetch(path)
 
     def test_total_read_budget_stops_response(self):
         with self.assertRaises(TaskStopped):

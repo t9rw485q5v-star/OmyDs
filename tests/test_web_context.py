@@ -67,7 +67,7 @@ class WebContextTests(unittest.TestCase):
         self.assertIn('"permission_mode": "workspace"', states[4])
         self.assertIn(str(new), states[4])
         self.assertEqual(messages[0]["content"], "base")
-        self.assertTrue(any("如需断网" in s for s in ui.output))
+        self.assertTrue(any("离线工作区沙箱" in s for s in ui.output))
 
     def test_new_session_resets_network_even_when_history_reloaded(self):
         ui = UI(["0", "/web on", "one", "/return", "y", "saved", "1", "two", "exit", "n"])
@@ -276,7 +276,7 @@ class WebContextTests(unittest.TestCase):
             for value in values:
                 with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                     context_settings({key: value})
-        self.assertEqual(context_settings({"history_tool_chars": 0}), (64000, 0))
+        self.assertEqual(context_settings({"history_tool_chars": 0}), (192000, 0))
 
 
 if __name__ == "__main__":

@@ -37,6 +37,9 @@ class ToolExecutor:
         self.ui = ui
         self.mode = mode
         self.direct = direct  # 路由与 safe/danger-full 分开；只能由客户端指令修改。
+        self.external_data = False
+        self.block_shell_retry = False
+        self.auto_actions = False
         self.web_enabled = False
         self.max_context_chars = DEFAULT_MAX_CHARS
         self.history_tool_chars = DEFAULT_HISTORY_TOOL_CHARS
@@ -45,11 +48,16 @@ class ToolExecutor:
         self.denied_paths = set()
         self.delegation_blocked = False
 
+    def permits(self, name):
+        if self.direct or name == "delegate_task":
+            return True
+        return self.auto_actions and name in {"write_file", "run_command"}
+
     @property
     def schemas(self):
         result = []
         for tool in self.tools.values():
-            if not self.direct and tool.name != "delegate_task":
+            if not self.permits(tool.name):
                 continue
             parameters = copy.deepcopy(tool.parameters)
             parameters.setdefault("properties", {}).update({
@@ -67,7 +75,9 @@ class ToolExecutor:
         name = None
         try:
             name = call["function"]["name"]
-            if not self.direct and name != "delegate_task":
+            if name == "run_command" and self.block_shell_retry:
+                return "本轮网页任务未完整交付，请使用已有结果。执行命令须用户另提新请求。"
+            if not self.permits(name):
                 return "委派模式禁止主助手直接调用工具；请通过 delegate_task 完成文件任务，不能自行核读。"
             arguments = json.loads(call["function"]["arguments"])
             if not isinstance(arguments, dict):
@@ -92,6 +102,10 @@ class ToolExecutor:
                 if not arguments[key].strip():
                     raise ValueError(f"{key} 不能为空，尚未执行")
 
+            if self.auto_actions and name in {"write_file", "read_file"}:
+                target = security.resolve_path(arguments["path"])
+                if any(target == item or target.is_relative_to(item) for item in self.denied_paths):
+                    return self.denied()
             host = self.mode == Mode.DANGER_FULL
             outside = False
             if name in {"read_file", "write_file"}:
@@ -104,12 +118,17 @@ class ToolExecutor:
             needs_confirmation = not host and (
                 outside or (self.mode == Mode.ASK and name in {"run_command", "write_file"})
             )
+            if self.auto_actions and self.external_data and name in {"write_file", "run_command"}:
+                needs_confirmation = True
+                self.ui.say("本轮已接收子任务资料，执行命令或写入前请核对。")
             # Display declared intent separately from facts determined by this client.
             self.ui.describe_tool(name, arguments, security.ALLOWED_ROOT, self.mode, outside,
                                   web_enabled=self.web_enabled)
             if needs_confirmation and not self.ui.confirm_tool(
                 name, arguments, security.ALLOWED_ROOT, outside=outside
             ):
+                if self.auto_actions:
+                    self.block_shell_retry = True
                 if name in {"read_file", "write_file"}:
                     self.denied_paths.add(security.resolve_path(arguments["path"]))
                 if name == "run_command":
@@ -119,8 +138,14 @@ class ToolExecutor:
             tool_args = {k: v for k, v in arguments.items() if k not in {"purpose", "impact"}}
             if name == "delegate_task":
                 # 委派不继承 host/force/network，由子任务策略决定权限。
-                return str(tool.run(tool_args))
-            if name == "run_command" and not host:
+                self.external_data = True
+                result = str(tool.run(tool_args))
+                if tool_args.get("role") == "web" and json.loads(result)["status"] != "completed":
+                    self.block_shell_retry = True
+                return result
+            if name == "run_command" and host and self.web_enabled:
+                return str(tool.run(tool_args, host=True, network=self.web_enabled))
+            if name == "run_command":
                 return str(tool.run(tool_args, network=self.web_enabled))
             if host:
                 return str(tool.run(tool_args, host=True))

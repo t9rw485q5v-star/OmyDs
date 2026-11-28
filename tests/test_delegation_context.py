@@ -86,14 +86,15 @@ class DelegationContextTests(unittest.TestCase):
             self.assertEqual(sum(m['role'] == 'user' for m in request.kwargs['messages']), index + 1)
             self.assertIn('PERSONAL_CONTEXT', str(request.kwargs['messages']))
             names = [t['function']['name'] for t in request.kwargs['tools']]
-            self.assertEqual('read_file' in names, index in (1, 2))
+            self.assertNotIn('read_file', names)
+            self.assertIn('write_file', names)
             validate_messages(request.kwargs['messages'])
-        self.assertFalse(ui.direct)
+        self.assertTrue(any("自动路由" in line for line in ui.output))
         # Reloading the same history starts delegated again, with no loss of history.
         client = self.client([reply(content='ok')])
         conversation(UI(['six', 'exit', 'n']), client, {'model': 'test'}, messages, None)
-        self.assertEqual([t['function']['name'] for t in client.chat.completions.create.call_args.kwargs['tools']],
-                         ['delegate_task'])
+        self.assertEqual({t['function']['name'] for t in client.chat.completions.create.call_args.kwargs['tools']},
+                         {'delegate_task', 'write_file', 'run_command'})
 
     def test_local_display_never_calls_api_or_changes_history_or_memory(self):
         storage.MEMORY_FILE.write_text('PRIVATE_MEMORY')

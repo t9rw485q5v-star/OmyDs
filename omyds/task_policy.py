@@ -19,7 +19,7 @@ class TaskPolicy:
     max_tool_calls: int = 16
     max_read_bytes: int = 131072
     max_file_bytes: int = 65536
-    max_context_chars: int = 24000
+    max_context_chars: int = 72000
     timeout_seconds: int = 90
 
     @classmethod
@@ -41,7 +41,7 @@ class TaskPolicy:
             for part in relative.parts:
                 current = current / part
                 if current.is_symlink():
-                    raise PermissionError("侦察员不跟随符号链接")
+                    raise PermissionError("[信息]不跟随符号链接")
             if not current.exists():
                 raise ValueError(f"任务路径不存在：{relative}")
             scopes.append(relative)
@@ -54,7 +54,7 @@ class TaskPolicy:
             raise ValueError("路径必须是非空字符串")
         path = Path(value)
         if ".." in path.parts:
-            raise PermissionError("侦察员不允许路径穿越")
+            raise PermissionError("[信息]不允许路径穿越")
         if path.is_absolute():
             try:
                 path = path.relative_to(self.root)
@@ -65,13 +65,13 @@ class TaskPolicy:
     def check_sensitive(self, relative):
         forbidden = security.FORBIDDEN_NAMES | {".git", ".omyds", ".venv", "__pycache__"}
         if any(part in forbidden or part.startswith(".env.") for part in relative.parts):
-            raise PermissionError("侦察员不读取凭据、私人配置或内部状态目录")
+            raise PermissionError("[信息]不读取凭据、私人配置或内部状态目录")
         if relative.suffix.lower() in {".pem", ".key", ".p12", ".pfx"}:
-            raise PermissionError("侦察员不读取密钥文件")
+            raise PermissionError("[信息]不读取密钥文件")
         absolute = self.root / relative
         security.check_policy(absolute)
         if any(absolute == p or absolute.is_relative_to(p) for p in self.denied_paths):
-            raise PermissionError("用户已拒绝该范围，不能通过侦察员绕过")
+            raise PermissionError("用户已拒绝该范围，不能通过[信息]绕过")
 
     def check_path(self, value):
         relative = self.relative_path(value)

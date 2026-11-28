@@ -63,16 +63,16 @@ def save_before_leave(ui, name, messages, dirty):
 
 def conversation(ui, client, api, messages, name, chat_config=None):
     executor = ToolExecutor(AVAILABLE_TOOLS, ui)
+    executor.auto_actions = True
     executor.tools["delegate_task"] = DelegateTaskTool(client, api, executor, ui)
     executor.max_context_chars, executor.history_tool_chars = context_settings(chat_config or {})
     dirty = False
     pending = False
     ui.set_mode(executor.mode)
-    ui.set_direct(False)
     ui.say("\n=== 欢迎来到 OmyDs~ ===", style="blue")
     ui.say("已进入对话。/help 查看帮助，/return 返回菜单，exit 退出。")
     ui.show_permissions(executor.mode, security.ALLOWED_ROOT)
-    ui.say("默认委派模式；/direct on 开启直接操作，/show-file <路径> 本地查看原文。", style="dim")
+    ui.say("F2 打开菜单；聊天时滚轮查看历史，F3 切换状态栏点击。", style="dim")
     while True:
         try:
             text = ui.prompt("\n >> ")
@@ -80,6 +80,10 @@ def conversation(ui, client, api, messages, name, chat_config=None):
             text = "exit"
         if not text:
             continue
+        if text in {"/menu", "/", "/menu-permission", "/menu-workspace", "/menu-network", "/menu-context"}:
+            text = ui.choose_action(text, executor, security.ALLOWED_ROOT)
+            if not text:
+                continue
         command, _, argument = text.partition(" ")
         command = command.lower()
         if command in {"/return", "exit", "quit"}:
@@ -91,16 +95,7 @@ def conversation(ui, client, api, messages, name, chat_config=None):
         elif command == "/history":
             ui.history(messages)
         elif command == "/direct":
-            setting = argument.strip().lower()
-            if setting not in {"", "status", "on", "off"}:
-                ui.say("用法：/direct on|off|status")
-                continue
-            if setting in {"on", "off"}:
-                executor.direct = setting == "on"
-                ui.set_direct(executor.direct)
-            ui.say("直接模式：主助手可直接读写和执行命令，仍受当前权限限制。" if executor.direct
-                   else "委派模式：主助手只使用子代理，不能直接读写或执行命令。")
-            ui.say("侦察员始终只读，不随 /direct 或 danger-full 提权。", style="dim")
+            ui.say("现已自动路由：阅读交给子任务，写入遵循当前权限，命令遵循当前权限。")
         elif command == "/show-file":
             try:
                 show_file(ui, security.ALLOWED_ROOT, argument.strip())
@@ -117,9 +112,9 @@ def conversation(ui, client, api, messages, name, chat_config=None):
                 was_enabled = executor.web_enabled
                 executor.web_enabled = setting == "on"
                 if executor.web_enabled and not was_enabled:
-                    ui.say("情报员可读取公开网页；沙箱命令也允许联网（含本机和局域网），文件边界不变。", style="yellow")
-            if executor.mode == Mode.DANGER_FULL:
-                ui.say("此开关控制情报员和沙箱命令；danger-full 宿主命令仍可联网。如需断网，请 /safe，再 /web off。")
+                    ui.say("[网络]可读取公开网页；沙箱命令也允许联网（含本机和局域网），文件边界不变。", style="yellow")
+            if executor.mode == Mode.DANGER_FULL and not executor.web_enabled:
+                ui.say("网络已关闭。命令在离线工作区沙箱执行。")
             ui.set_mode(executor.mode, executor.web_enabled)
             ui.show_permissions(executor.mode, security.ALLOWED_ROOT, web_enabled=executor.web_enabled)
         elif command == "/context":
@@ -135,9 +130,9 @@ def conversation(ui, client, api, messages, name, chat_config=None):
                 ui.say("这是消息字符预算，不是 token 上限；原始历史保留，下一轮会随新内容重新计算。", style="dim")
             except ValueError as exc:
                 ui.say(f"无法设置或查看上下文：{exc}。用法：/context [至少 1024 的整数]")
-        elif command in {"/permissions", "/safe", "/danger-full"}:
+        elif command in {"/permissions", "/safe", "/ask", "/danger-full"}:
             requested = ("workspace" if command == "/safe" else
-                         "danger-full" if command == "/danger-full" else argument.strip())
+                         "danger-full" if command == "/danger-full" else "ask" if command == "/ask" else argument.strip())
             if not requested:
                 ui.show_permissions(executor.mode, security.ALLOWED_ROOT, detailed=True, web_enabled=executor.web_enabled)
                 continue

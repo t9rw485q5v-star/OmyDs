@@ -1,4 +1,4 @@
-"""情报员的联网范围。只允许任务给定域名的公开 HTTP(S) 页面。"""
+"""[网络]的联网范围。只允许任务给定域名的公开 HTTP(S) 页面。"""
 from dataclasses import dataclass
 import ipaddress
 import re
@@ -11,10 +11,10 @@ def public_ip(value):
     # 显式排除隧道/映射地址，避免不同 Python 版本对特殊地址的分类差异。
     if (not address.is_global or address.is_multicast or address.is_reserved
             or address.is_loopback or address.is_link_local or address.is_unspecified):
-        raise PermissionError("情报员只访问公网地址，不能访问本机、内网或特殊地址")
+        raise PermissionError("[网络]只访问公网地址，不能访问本机、内网或特殊地址")
     if address.version == 6 and (address.ipv4_mapped or address.sixtofour or address.teredo
                                 or address in ipaddress.ip_network('64:ff9b::/96')):
-        raise PermissionError("情报员不访问 IPv6 映射或隧道地址")
+        raise PermissionError("[网络]不访问 IPv6 映射或隧道地址")
     return address
 
 
@@ -71,7 +71,7 @@ class WebPolicy:
     max_tool_calls: int = 12
     max_read_bytes: int = 2097152
     max_page_bytes: int = 524288
-    max_context_chars: int = 24000
+    max_context_chars: int = 72000
     max_pages: int = 4
     timeout_seconds: int = 90
 

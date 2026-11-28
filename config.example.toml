@@ -11,7 +11,7 @@ model = "deepseek-flash"
 
 [chat]
 ## 请求消息的软字符预算（不是模型 token 上限）；当前轮次超出时仍完整保留并提示。
-max_context_chars = 64000
+max_context_chars = 192000
 ## 预算不足时，旧轮次的长工具输出保留首尾；0 表示不缩短。原始记录不变。
 history_tool_chars = 4000
 system_prompt = "你是 OmyDs，一个简洁、直接的终端聊天助手。"

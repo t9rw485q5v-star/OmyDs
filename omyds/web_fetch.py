@@ -3,6 +3,7 @@ import http.client
 import socket
 import ssl
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.parse import urljoin, urlsplit
 
 from .web_policy import resolve_public
@@ -26,7 +27,11 @@ def connect_public(parts, budget):
     records = resolve_public(parts.hostname, port)
     last_error = None
     for family, socktype, proto, _, sockaddr in records:
-        sock = socket.socket(family, socktype, proto)
+        try:
+            sock = socket.socket(family, socktype, proto)
+        except OSError as exc:
+            last_error = exc
+            continue
         try:
             sock.settimeout(min(10, budget.remaining()))
             sock.connect(sockaddr)
@@ -38,7 +43,9 @@ def connect_public(parts, budget):
             if not isinstance(exc, OSError):
                 raise
             last_error = exc
-    raise OSError(f"无法连接公开网页：{last_error}")
+    if last_error is not None:
+        raise last_error
+    raise OSError("没有可连接的公网地址")
 
 
 def fetch_page(url, policy, budget):
@@ -54,7 +61,7 @@ def fetch_page(url, policy, budget):
             target = parts.path + ('?' + parts.query if parts.query else '')
             sock.settimeout(min(10, budget.remaining()))
             conn.request('GET', target, headers={
-                'User-Agent': 'OmyDs/0.2.1a (read-only webpage agent)',
+                'User-Agent': 'OmyDs/0.2.1b (read-only webpage agent)',
                 'Accept': 'text/html, text/plain, text/markdown, application/xhtml+xml',
                 'Accept-Encoding': 'identity', 'Connection': 'close',
             })
@@ -70,7 +77,7 @@ def fetch_page(url, policy, budget):
                 current = redirected
                 continue
             if response.status != 200:
-                raise ValueError(f"网页返回 HTTP {response.status}，未读取正文")
+                raise HTTPError(current, response.status, f"网页返回 HTTP {response.status}", response.headers, None)
             media = response.headers.get_content_type()
             if media not in {'text/html', 'text/plain', 'text/markdown', 'application/xhtml+xml'}:
                 raise ValueError(f"首版不支持此内容类型：{media}")
@@ -80,7 +87,7 @@ def fetch_page(url, policy, budget):
             if length is not None and (int(length) < 0 or int(length) > policy.max_page_bytes):
                 raise ValueError("网页超过单页 512 KiB 上限")
             data = bytearray()
-            while True:
+            while not response.isclosed():
                 sock.settimeout(min(10, budget.remaining()))
                 chunk = response.read1(min(8192, policy.max_page_bytes + 1 - len(data)))
                 if not chunk:
@@ -89,6 +96,8 @@ def fetch_page(url, policy, budget):
                 data.extend(chunk)
                 if len(data) > policy.max_page_bytes:
                     raise ValueError("网页超过单页 512 KiB 上限")
+            if length is not None and len(data) != int(length):
+                raise OSError("网页响应提前结束")
             budget.remaining()
             return current, media, response.headers.get_content_charset() or 'utf-8', bytes(data)
         finally:

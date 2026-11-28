@@ -38,6 +38,8 @@ def compact_result(result):
         "truncated": bool(reasons),
         "truncation": reasons,
     }
+    if result.get("failure"):
+        envelope["failure"] = str(result["failure"])[:32]
     # 完整记录仍在客户端；删减返回对象时明确标记，不能把截断结果当成功摘要。
     def encode():
         if envelope["truncated"] and envelope["status"] == "completed":

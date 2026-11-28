@@ -1,8 +1,11 @@
-"""情报员唯一的工具：读取网页文本。页面缓存与分页只存在于本次任务。"""
+"""[网络]唯一的工具：读取网页文本。页面缓存与分页只存在于本次任务。"""
 from html.parser import HTMLParser
 import http.client
 import json
+import socket
+import ssl
 from urllib.parse import urljoin
+from urllib.error import HTTPError
 
 from .web_fetch import fetch_page
 from .web_policy import normalize_url
@@ -84,6 +87,9 @@ class WebTools:
         self.evidence = set()
         self.blocked = 0
         self.partial = False
+        self.failure = None
+        self.last_error = ""
+        self.excerpt = ""
 
     def close(self):
         self.cache.clear()
@@ -110,6 +116,8 @@ class WebTools:
             self.cache[normalized] = final_url, page
         final_url, page = self.cache[normalized]
         self.evidence.add(final_url)
+        if not self.excerpt:
+            self.excerpt = (page['title'] + ' ' + ' '.join(page['lines'][:4])).strip()[:320]
         self.partial = self.partial or page['content_truncated']
         start = start_line - 1
         lines = page['lines'][start:start + max_lines]
@@ -136,7 +144,7 @@ class WebTools:
             raise TaskStopped("已达到网页工具调用上限")
         try:
             if call['function']['name'] != 'fetch_webpage':
-                raise PermissionError("情报员只有 fetch_webpage，没有文件、shell、写入或派生工具")
+                raise PermissionError("[网络]只有 fetch_webpage，没有文件、shell、写入或派生工具")
             args = json.loads(call['function']['arguments'])
             if not isinstance(args, dict) or args.keys() - {'url', 'start_line', 'max_lines'}:
                 raise ValueError("网页工具参数不符合只读接口")
@@ -148,5 +156,20 @@ class WebTools:
                     raise ValueError(f"{key} 超出范围")
             return self.fetch_webpage(**args)
         except (OSError, ValueError, KeyError, http.client.HTTPException) as exc:
+            if isinstance(exc, HTTPError):
+                self.failure = {404: 'not_found', 403: 'refused', 401: 'refused', 429: 'rate_limit'}.get(exc.code, 'http_error')
+            elif isinstance(exc, PermissionError):
+                self.failure = 'refused'
+            elif isinstance(exc, ssl.SSLError):
+                self.failure = 'tls'
+            elif isinstance(exc, socket.gaierror):
+                self.failure = 'dns'
+            elif isinstance(exc, TimeoutError):
+                self.failure = 'timeout'
+            elif isinstance(exc, (OSError, http.client.HTTPException)):
+                self.failure = 'network'
+            else:
+                self.failure = 'invalid_request'
+            self.last_error = str(exc)[:160]
             self.blocked += 1
             return f"网页工具未完成：{exc}"

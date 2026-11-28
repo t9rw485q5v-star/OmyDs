@@ -96,7 +96,9 @@ class PermissionsTests(unittest.TestCase):
     def test_danger_host_parameter_is_client_owned(self):
         tool = RunCommandTool()
         with patch.object(tool, "run", return_value="ok") as run:
-            ToolExecutor([tool], UI(), Mode.DANGER_FULL, direct=True).execute(call("run_command", {"command": "id"}))
+            executor = ToolExecutor([tool], UI(), Mode.DANGER_FULL, direct=True)
+            executor.web_enabled = True
+            executor.execute(call("run_command", {"command": "id"}))
         self.assertTrue(run.call_args.kwargs["host"])
         self.assertNotIn("purpose", run.call_args.args[0])
 
@@ -197,7 +199,7 @@ class PermissionsTests(unittest.TestCase):
         if error:
             self.skipTest(error)
         command = "pwd; awk '/^NoNewPrivs:/ { print }' /proc/self/status"
-        result = run_process(command_argv(command, self.workspace, host=True), self.workspace, host=True)
+        result = run_process(command_argv(command, self.workspace, host=True, network=True), self.workspace, host=True)
         self.assertIn("退出码: 0", result)
         self.assertIn(str(self.workspace), result)
         self.assertRegex(result, r"NoNewPrivs:\s+1")
@@ -207,7 +209,7 @@ class PermissionsTests(unittest.TestCase):
         if error:
             self.skipTest(error)
         with patch.dict(os.environ, {"OMYDS_TEST_SECRET": "should-not-leak"}):
-            result = RunCommandTool().run({"command": "printf '%s' \"$OMYDS_TEST_SECRET\""}, host=True)
+            result = RunCommandTool().run({"command": "printf '%s' \"$OMYDS_TEST_SECRET\""}, host=True, network=True)
         self.assertNotIn("should-not-leak", result)
         self.assertIn("退出码: 0", result)
 

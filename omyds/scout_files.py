@@ -44,7 +44,7 @@ class ScoutFiles:
             if not stat.S_ISREG(info.st_mode):
                 raise ValueError("只支持普通文本文件")
             if info.st_nlink > 1:
-                raise PermissionError("侦察员不读取硬链接文件")
+                raise PermissionError("[信息]不读取硬链接文件")
             if info.st_size > self.policy.max_file_bytes:
                 raise ValueError("文件超过单文件读取上限")
             self.budget.charge_read(info.st_size)
@@ -190,7 +190,7 @@ class ScoutFiles:
                        "search_files": {"path", "query"},
                        "list_directory": {"path", "offset", "limit"}}
             if name not in allowed:
-                raise PermissionError("侦察员仅允许读取、搜索、列目录，不能写入、联网或派生任务")
+                raise PermissionError("[信息]仅允许读取、搜索、列目录，不能写入、联网或派生任务")
             if not isinstance(arguments, dict) or arguments.keys() - allowed[name]:
                 raise ValueError("工具参数不符合只读接口")
             if not isinstance(arguments.get("path"), str):

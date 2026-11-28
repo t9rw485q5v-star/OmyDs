@@ -34,6 +34,8 @@ def host_execution_error():
 
 def command_argv(command, root, host=False, *, network=False):
     if host:
+        if not network:
+            raise PermissionError("网络关闭，宿主命令已停用。可在 safe 中运行离线沙箱命令。")
         error = host_execution_error()
         if error:
             raise PermissionError(error)

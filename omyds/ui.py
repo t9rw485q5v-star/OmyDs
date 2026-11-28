@@ -2,14 +2,20 @@ from contextlib import contextmanager
 from pathlib import Path
 from prompt_toolkit import PromptSession
 from prompt_toolkit.formatted_text import FormattedText
+from prompt_toolkit.filters import Condition
 from prompt_toolkit.history import FileHistory
 from prompt_toolkit.lexers import Lexer
 from prompt_toolkit.styles import Style
 from prompt_toolkit.auto_suggest import AutoSuggest, Suggestion
+from prompt_toolkit.application import get_app
+from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.mouse_events import MouseEventType
+from .menu import action_menu
+from . import security
 from .permissions import Mode, MODE_LABELS, network_label
 
-COMMANDS = ["/help", "/history", "/return", "/retry", "/permissions ",
-            "/direct on", "/direct off", "/direct status", "/show-file ",
+COMMANDS = ["/menu", "/ask", "/help", "/history", "/return", "/retry", "/permissions ",
+            "/show-file ",
             "/safe", "/danger-full", "/web on", "/web off", "/web status", "/context ",
             "/set-project-root-in ", "/reset-project-root"]
 
@@ -48,7 +54,8 @@ class TerminalUI:
         self.console = Console()
         self.mode = Mode.WORKSPACE
         self.web_enabled = False
-        self.direct = False
+        self.draft = ""
+        self.click_toolbar = False
         self.session = PromptSession(
             history=CommandOnlyHistory(str(Path.home() / ".omyds_history")),
             auto_suggest=CommandAutoSuggest(), lexer=CommandLexer(),
@@ -65,17 +72,44 @@ class TerminalUI:
         self.mode = mode
         self.web_enabled = web_enabled
 
-    def set_direct(self, enabled):
-        self.direct = enabled
+    def choose_action(self, entry, executor, root):
+        return action_menu(entry, executor, plain(root), self.prompt)
 
     def prompt(self, text):
-        if text == "\n >> ":
-            style = "danger" if self.mode == Mode.DANGER_FULL else self.mode.value
-            label = "safe" if self.mode == Mode.WORKSPACE else self.mode.value
-            network = "web" if self.mode == Mode.DANGER_FULL or self.web_enabled else "offline"
-            route = "direct" if self.direct else "delegate"
-            text = FormattedText([("", "\n"), (f"class:{style}", f"[{label} · {network} · {route}]"), ("", " >> ")])
-        return self.session.prompt(text).strip()
+        if text != "\n >> ":
+            return self.session.prompt(text, mouse_support=False).strip()
+        keys = KeyBindings()
+
+        def open_menu(command):
+            app = get_app()
+            self.draft = app.current_buffer.text
+            app.exit(result=command)
+
+        @keys.add('f2')
+        def settings(event):
+            open_menu('/menu')
+
+        @keys.add('f3')
+        def toggle_click(event):
+            self.click_toolbar = not self.click_toolbar
+
+        def button(label, command):
+            def click(event):
+                if event.event_type == MouseEventType.MOUSE_UP:
+                    open_menu(command)
+            return ('bold', label, click)
+
+        mode = 'safe' if self.mode == Mode.WORKSPACE else self.mode.value
+        network = '开' if self.web_enabled else '关'
+        def toolbar():
+            hint = 'F3 恢复滚动' if self.click_toolbar else 'F3 启用点击'
+            return FormattedText([button(f'[权限] {mode}  ', '/menu-permission'),
+                                 button(f'[网络] {network}  ', '/menu-network'),
+                                 button(f'[工作区] {plain(security.ALLOWED_ROOT)}  ', '/menu-workspace'),
+                                 button(f' F2 菜单 · {hint} ', '/menu')])
+        draft, self.draft = self.draft, ''
+        return self.session.prompt(FormattedText([('fg:ansiblue', 'omyds> ')]), default=draft,
+                                   bottom_toolbar=toolbar, mouse_support=Condition(lambda: self.click_toolbar), key_bindings=keys).strip()
 
     def say(self, text, style=None):
         self.console.print(plain(text), style=style, markup=False, highlight=False)
@@ -92,13 +126,13 @@ class TerminalUI:
             ("/history", "查看会话历史"),
             ("/return", "返回会话菜单"),
             ("/retry", "继续未完成的请求"),
-            ("/direct on|off|status", "直接操作开关（默认关闭）"),
+            ("/menu 或 F2", "权限、工作区、网络、上下文"),
             ("/show-file <路径>", "原文只在本地显示，不进入模型上下文"),
-            ("自然语言委派", "如：让侦察员检查 src 中的读取逻辑"),
+            ("自然语言委派", "如：让[信息]检查 src 中的读取逻辑"),
             ("/permissions", "查看权限与工作区"),
-            ("/permissions ask", "写入、命令逐次确认"),
+            ("/ask", "写入、命令逐次确认"),
             ("/safe", "工作区自动模式"),
-            ("/web on|off|status", "情报员与沙箱命令联网开关"),
+            ("/web on|off|status", "[网络]与沙箱命令联网开关"),
             ("/context [字符数]", "查看上下文 / 调整本会话预算"),
             ("/danger-full", "宿主机模式（需确认）"),
             ("/set-project-root-in <路径>", "切换工作区"),
@@ -124,7 +158,7 @@ class TerminalUI:
         self.say(f"模式: {MODE_LABELS[mode]} · 联网: {network_label(mode, web_enabled)}",
                  style="bold red" if mode == Mode.DANGER_FULL else "green")
         self.say(f"工作区: {root}", style="green")
-        self.say(f"情报员: {'公开网页，限任务域名' if web_enabled else '联网关闭'}", style="green")
+        self.say(f"[网络]: {'公开网页，限任务域名' if web_enabled else '联网关闭'}", style="green")
         if not detailed:
             return
         if mode == Mode.DANGER_FULL:
@@ -137,7 +171,7 @@ class TerminalUI:
     def confirm_danger(self, root):
         self.say("\n启用 DANGER-FULL", style="bold red")
         self.say(f"当前目录: {root}", style="green")
-        self.say("解除工作区限制：可读写个人文件（含凭据）、修改 OmyDs、联网，不再逐次确认。")
+        self.say("解除工作区限制：可读写个人文件（含凭据）、修改 OmyDs。联网由网络开关控制。")
         self.say("仅当前会话，不授予 sudo。/safe 切回；已执行的修改不会撤销。")
         return self.prompt("为本会话启用？[y/N] ").lower() == "y"
 
@@ -153,7 +187,7 @@ class TerminalUI:
         ]
         if name == "delegate_task":
             is_web = arguments.get("role", "scout") == "web"
-            rows += [("角色", "情报员 · 网页只读 · 无文件/shell 工具" if is_web else "侦察员 · 文件只读 · 独立上下文"),
+            rows += [("角色", "[网络] · 网页只读 · 无文件/shell 工具" if is_web else "[信息] · 文件只读 · 独立上下文"),
                      ("任务", arguments["task"]),
                      ("申请范围", str(arguments.get("requested_urls" if is_web else "requested_paths", [])))]
             if is_web:
@@ -161,6 +195,8 @@ class TerminalUI:
         elif name == "run_command":
             rows += [("目录", str(root)), ("联网权限", network_label(mode, web_enabled)),
                      ("命令", arguments["command"])]
+            if mode == Mode.DANGER_FULL and not web_enabled:
+                rows.append(("执行环境", "离线工作区沙箱"))
         else:
             rows += [("路径", arguments.get("path", ""))]
             if outside:

@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass
 
 
-DEFAULT_MAX_CHARS = 64000
+DEFAULT_MAX_CHARS = 192000
 DEFAULT_HISTORY_TOOL_CHARS = 4000
 
 
