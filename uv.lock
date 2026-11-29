@@ -220,7 +220,7 @@ wheels = [
 
 [[package]]
 name = "omyds"
-version = "0.2.1b0"
+version = "0.2.1rc0"
 source = { editable = "." }
 dependencies = [
     { name = "openai" },

@@ -45,8 +45,8 @@ class UI:
         return nullcontext()
     def history(self, messages):
         pass
-    def show_logo(self):
-        pass
+    def select_home(self, sessions, greeting=""):
+        return self.prompt("会话")
     def set_mode(self, mode, web_enabled=False):
         self.mode = mode
         self.web_enabled = web_enabled

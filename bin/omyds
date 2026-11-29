@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+launcher=$(realpath "$0")
+project=$(dirname "$(dirname "$launcher")")
+exec uv run --project "$project" --locked OmyDs "$@"

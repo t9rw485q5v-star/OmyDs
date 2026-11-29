@@ -1,4 +1,5 @@
 [api]
+# vision_model = "同一服务上的视觉模型名"
 # 把你的 DeepSeek API key 填在这里
 key = "sk-你的key"
 base_url = "https://api.deepseek.com"

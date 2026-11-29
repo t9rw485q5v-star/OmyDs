@@ -10,11 +10,11 @@ from prompt_toolkit.auto_suggest import AutoSuggest, Suggestion
 from prompt_toolkit.application import get_app
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.mouse_events import MouseEventType
-from .menu import action_menu
+from .menu import action_menu, choose
 from . import security
 from .permissions import Mode, MODE_LABELS, network_label
 
-COMMANDS = ["/menu", "/ask", "/help", "/history", "/return", "/retry", "/permissions ",
+COMMANDS = ["/image ", "/menu", "/ask", "/help", "/history", "/return", "/retry", "/permissions ",
             "/show-file ",
             "/safe", "/danger-full", "/web on", "/web off", "/web status", "/context ",
             "/set-project-root-in ", "/reset-project-root"]
@@ -60,13 +60,47 @@ class TerminalUI:
             history=CommandOnlyHistory(str(Path.home() / ".omyds_history")),
             auto_suggest=CommandAutoSuggest(), lexer=CommandLexer(),
             style=Style.from_dict({"command": "ansiyellow", "workspace": "ansigreen",
-                                  "ask": "ansiyellow", "danger": "bold ansired"}))
+                                  "input-band": "bg:#34374d fg:#e1e5f5", "bottom-toolbar": "noreverse bg:default fg:default",
+                                  "bottom-toolbar.text": "noreverse", "ask": "ansiyellow", "danger": "bold ansired"}))
 
-    def show_logo(self):
+    def select_home(self, sessions, greeting=""):
+        from importlib.metadata import PackageNotFoundError, version
+        from rich.align import Align
+        from rich.table import Table
         from rich.text import Text
         from .logo import LOGO
-        # Only the built-in artwork is allowed to supply ANSI color styling.
-        self.console.print(Text.from_ansi(LOGO))
+
+        width = self.console.width
+        artwork = Text.from_ansi(LOGO.strip()) if width >= 50 else Text("OmyDs", style="bold blue")
+        self.console.print(Align.center(artwork))
+        try:
+            self.console.print(Align.center(Text("v" + version("omyds"), style="dim")))
+        except PackageNotFoundError:
+            pass
+        self.console.print(Align.center(Text("=== 欢迎来到 OmyDs~ ===", style="blue")))
+        self.console.print()
+        if greeting.strip():
+            for line in plain(greeting.strip()).splitlines():
+                for row in Text(line).wrap(self.console, self.console.width):
+                    self.console.print(Align.center(row))
+        shortcuts = Table.grid(padding=(0, 2))
+        shortcuts.add_column(style="yellow")
+        shortcuts.add_column()
+        shortcuts.add_row("Enter", "新建对话")
+        if sessions:
+            shortcuts.add_row("s", f"打开历史会话（{len(sessions)}）")
+        shortcuts.add_row("q", "退出")
+        self.console.print()
+        self.console.print(Align.center(shortcuts))
+        self.console.print()
+        while True:
+            choice = self.prompt("  › ")
+            if choice.lower() != "s" or not sessions:
+                return choice
+            rows = [(str(i), plain(name)) for i, name in enumerate(sessions, 1)]
+            selected = choose("历史会话", rows)
+            if selected:
+                return selected
 
     def set_mode(self, mode, web_enabled=False):
         self.mode = mode
@@ -77,13 +111,22 @@ class TerminalUI:
 
     def prompt(self, text):
         if text != "\n >> ":
-            return self.session.prompt(text, mouse_support=False).strip()
+            return self.session.prompt(text, mouse_support=False, bottom_toolbar="",
+                                       key_bindings=KeyBindings()).strip()
         keys = KeyBindings()
 
         def open_menu(command):
             app = get_app()
             self.draft = app.current_buffer.text
             app.exit(result=command)
+
+        @keys.add('escape', 'enter')
+        def insert_newline(event):
+            event.current_buffer.insert_text("\n")
+
+        @keys.add('f1')
+        def help_key(event):
+            open_menu('/help')
 
         @keys.add('f2')
         def settings(event):
@@ -93,22 +136,26 @@ class TerminalUI:
         def toggle_click(event):
             self.click_toolbar = not self.click_toolbar
 
-        def button(label, command):
+        def button(label, command, style):
             def click(event):
                 if event.event_type == MouseEventType.MOUSE_UP:
                     open_menu(command)
-            return ('bold', label, click)
+            return (style, label, click)
 
         mode = 'safe' if self.mode == Mode.WORKSPACE else self.mode.value
         network = '开' if self.web_enabled else '关'
         def toolbar():
             hint = 'F3 恢复滚动' if self.click_toolbar else 'F3 启用点击'
-            return FormattedText([button(f'[权限] {mode}  ', '/menu-permission'),
-                                 button(f'[网络] {network}  ', '/menu-network'),
-                                 button(f'[工作区] {plain(security.ALLOWED_ROOT)}  ', '/menu-workspace'),
-                                 button(f' F2 菜单 · {hint} ', '/menu')])
+            return FormattedText([
+                button(f'权限 {mode}   ', '/menu-permission', 'ansired' if self.mode == Mode.DANGER_FULL else 'ansiblue'),
+                button(f'网络 {network}   ', '/menu-network', 'ansigreen' if self.web_enabled else 'dim'),
+                button(f'工作区 {plain(security.ALLOWED_ROOT.name or "/")}   ', '/menu-workspace', 'ansigreen'),
+                button('F1 帮助   ', '/help', 'dim'),
+                button(f'F2 菜单 · {hint}', '/menu', 'dim'),
+            ])
         draft, self.draft = self.draft, ''
-        return self.session.prompt(FormattedText([('fg:ansiblue', 'omyds> ')]), default=draft,
+        return self.session.prompt(FormattedText([('class:input-band fg:#8ddcff bold', '▏ omyds> ')]), default=draft,
+                                   
                                    bottom_toolbar=toolbar, mouse_support=Condition(lambda: self.click_toolbar), key_bindings=keys).strip()
 
     def say(self, text, style=None):
@@ -122,7 +169,9 @@ class TerminalUI:
         table.add_column("命令", style="yellow", overflow="fold")
         table.add_column("说明", overflow="fold")
         for command, description in [
-            ("/help", "显示帮助"),
+            ("Alt+Enter", "换行，Enter 发送"),
+            ("/image <路径>", "发送工作区图片到视觉模型"),
+            ("/help 或 F1", "显示帮助"),
             ("/history", "查看会话历史"),
             ("/return", "返回会话菜单"),
             ("/retry", "继续未完成的请求"),

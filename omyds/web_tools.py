@@ -74,8 +74,8 @@ def page_text(url, media, charset, data):
                 continue
     # 行号只针对提取后的文本；按 300 字符拆长行，分页不会丢掉一行的尾部。
     text = '\n'.join(' '.join(line.split()) for line in text.splitlines() if line.strip())
-    truncated = len(text) > 24000
-    text = text[:24000]
+    truncated = len(text) > 96000
+    text = text[:96000]
     lines = [line[i:i + 300] for line in text.splitlines() for i in range(0, len(line), 300)]
     return {'title': title, 'lines': lines, 'links': links[:10], 'content_truncated': truncated}
 
@@ -150,7 +150,7 @@ class WebTools:
                 raise ValueError("网页工具参数不符合只读接口")
             if not isinstance(args.get('url'), str):
                 raise ValueError("url 必须是字符串")
-            for key, default, maximum in (('start_line', 1, 24001), ('max_lines', 30, 80)):
+            for key, default, maximum in (('start_line', 1, 96001), ('max_lines', 30, 80)):
                 value = args.get(key, default)
                 if type(value) is not int or not 1 <= value <= maximum:
                     raise ValueError(f"{key} 超出范围")

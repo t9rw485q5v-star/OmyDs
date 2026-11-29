@@ -22,9 +22,11 @@ def shorten_report(text, limit):
 
 def compact_result(result):
     report = str(result.get("report", ""))
+    report_limit = 2400 if result.get("role") == "web" else MAX_REPORT_CHARS
+    result_limit = 3600 if result.get("role") == "web" else MAX_RESULT_CHARS
     sources = list(result.get("evidence", []))
     reasons = []
-    if len(report) > MAX_REPORT_CHARS:
+    if len(report) > report_limit:
         reasons.append("report_limit")
     if len(sources) > 5 or result.get("evidence_omitted"):
         reasons.append("sources_limit")
@@ -33,7 +35,7 @@ def compact_result(result):
     envelope = {
         "task_id": str(result.get("task_id", ""))[:32],
         "status": result.get("status") if result.get("status") in STATUSES else "failed",
-        "result": shorten_report(report, MAX_REPORT_CHARS),
+        "result": shorten_report(report, report_limit),
         "sources": sources[:5],
         "truncated": bool(reasons),
         "truncation": reasons,
@@ -46,7 +48,7 @@ def compact_result(result):
             envelope["status"] = "partial"
         return json.dumps(envelope, ensure_ascii=False, separators=(",", ":"))
 
-    while len(encode()) > MAX_RESULT_CHARS:
+    while len(encode()) > result_limit:
         envelope["truncated"] = True
         if "result_limit" not in reasons:
             reasons.append("result_limit")

@@ -2,7 +2,6 @@
 from . import storage, security
 from .chat import run_turn, request_context
 from .context import context_settings
-from importlib.metadata import version, PackageNotFoundError
 from .config import load_config, get_system_prompt, get_greeting
 from .tool_executor import ToolExecutor, ToolCompatibilityError, validate_tool_interfaces
 from .tools import AVAILABLE_TOOLS
@@ -13,18 +12,13 @@ from .subagents import DelegateTaskTool
 from .local_display import show_file
 
 
-def select_session(ui):
+def select_session(ui, greeting=""):
     while True:
         sessions = storage.list_sessions()
-        try:
-            label = " v" + version("OmyDs")
-        except PackageNotFoundError:
-            label = ""
-        ui.say(f"\n--- OmyDs{label} ---")
-        for index, name in enumerate(sessions, 1):
-            ui.say(f"  {index}. {name}")
-        ui.say("  0. 新建对话\n  q. 退出")
-        choice = ui.prompt("请选择（默认 0）：")
+        choice = ui.select_home(sessions, greeting)
+        if choice.lower() == "/help":
+            ui.help()
+            continue
         if choice.lower() in {"q", "exit", "quit"}:
             return False, None
         if choice in {"", "0"}:
@@ -69,10 +63,8 @@ def conversation(ui, client, api, messages, name, chat_config=None):
     dirty = False
     pending = False
     ui.set_mode(executor.mode)
-    ui.say("\n=== 欢迎来到 OmyDs~ ===", style="blue")
-    ui.say("已进入对话。/help 查看帮助，/return 返回菜单，exit 退出。")
-    ui.show_permissions(executor.mode, security.ALLOWED_ROOT)
-    ui.say("F2 打开菜单；聊天时滚轮查看历史，F3 切换状态栏点击。", style="dim")
+    title = "新对话" if name is None else storage.session_path(name).name
+    ui.say(f"=== {title} ===", style="blue")
     while True:
         try:
             text = ui.prompt("\n >> ")
@@ -95,7 +87,27 @@ def conversation(ui, client, api, messages, name, chat_config=None):
         elif command == "/history":
             ui.history(messages)
         elif command == "/direct":
-            ui.say("现已自动路由：阅读交给子任务，写入遵循当前权限，命令遵循当前权限。")
+            ui.say("现已自动路由：小文件可直读，复杂阅读交给子任务，写入遵循当前权限，命令遵循当前权限。")
+        elif command == "/image":
+            from .vision import describe_image
+            path = argument.strip().strip('"')
+            if not path:
+                ui.say("用法：/image 工作区图片路径")
+                continue
+            try:
+                question = ui.prompt("发送图片到模型 · 输入问题（留空取消）：")
+                if not question:
+                    continue
+                with ui.busy():
+                    answer = describe_image(client, api, path, question)
+                messages.extend([{"role": "user", "content": f"[图片 {path}] {question}"},
+                                 {"role": "assistant", "content": answer}])
+                ui.answer(answer)
+                dirty = True
+            except (KeyboardInterrupt, EOFError):
+                ui.say("已取消图片请求。")
+            except Exception as exc:
+                ui.say(f"图片识别失败：{exc}")
         elif command == "/show-file":
             try:
                 show_file(ui, security.ALLOWED_ROOT, argument.strip())
@@ -180,12 +192,9 @@ def conversation(ui, client, api, messages, name, chat_config=None):
 
 
 def run_app(cfg, client, ui):
-    ui.show_logo()
     greeting = get_greeting()
-    if greeting:
-        ui.say(greeting)
     while True:
-        proceed, name = select_session(ui)
+        proceed, name = select_session(ui, greeting)
         if not proceed:
             return
         security.reset_workdir()

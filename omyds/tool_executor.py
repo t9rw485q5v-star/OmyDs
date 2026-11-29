@@ -51,7 +51,7 @@ class ToolExecutor:
     def permits(self, name):
         if self.direct or name == "delegate_task":
             return True
-        return self.auto_actions and name in {"write_file", "run_command"}
+        return self.auto_actions and name in {"read_file", "write_file", "run_command"}
 
     @property
     def schemas(self):
@@ -106,6 +106,21 @@ class ToolExecutor:
                 target = security.resolve_path(arguments["path"])
                 if any(target == item or target.is_relative_to(item) for item in self.denied_paths):
                     return self.denied()
+            if self.auto_actions and name == "read_file":
+                from dataclasses import replace
+                from .scout_files import ScoutFiles
+                from .task_policy import TaskBudget, TaskPolicy
+                path = arguments["path"]
+                policy = TaskPolicy.create(security.ALLOWED_ROOT, [path], self.denied_paths)
+                policy = replace(policy, max_file_bytes=4096)
+                self.ui.describe_tool(name, arguments, policy.root, self.mode, False,
+                                      web_enabled=self.web_enabled)
+                files = ScoutFiles(policy, TaskBudget(policy))
+                try:
+                    self.external_data = True
+                    return files.read_text(policy.check_path(path))
+                finally:
+                    files.close()
             host = self.mode == Mode.DANGER_FULL
             outside = False
             if name in {"read_file", "write_file"}:

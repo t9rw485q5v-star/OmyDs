@@ -6,7 +6,7 @@ from .model_api import complete
 
 
 def request_context(messages, executor, max_chars=None):
-    routing = ("自动路由：阅读文件和网页用 delegate_task，仅申请用户要求的范围。"
+    routing = ("自动路由：已知路径的小文件可用 read_file 直读（最多 4 KiB）；大文件、搜索、多文件或用户指定委派时用 scout。网页链接用 web。"
                "需要修改时直接调用 write_file；执行命令由客户端按当前模式处理。"
                "禁止用命令代替子任务核读、重试失败网页或绕过拒绝。大段原文用 /show-file 本地展示。")
     routing += (

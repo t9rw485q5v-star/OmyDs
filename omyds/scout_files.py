@@ -36,7 +36,7 @@ class ScoutFiles:
             os.close(fd)
             raise
 
-    def read_text(self, relative):
+    def read_bytes(self, relative):
         self.budget.remaining()
         fd = self.open_path(relative)
         try:
@@ -54,13 +54,17 @@ class ScoutFiles:
                 self.budget.charge_read(len(raw) - info.st_size)
             if len(raw) > self.policy.max_file_bytes:
                 raise ValueError("文件读取时超过大小上限")
-            if b"\x00" in raw:
-                raise ValueError("不读取二进制文件")
-            text = raw.decode("utf-8")
-            self.evidence.add(relative.as_posix())
-            return text
+            return raw
         finally:
             os.close(fd)
+
+    def read_text(self, relative):
+        raw = self.read_bytes(relative)
+        if b"\x00" in raw:
+            raise ValueError("不读取二进制文件")
+        text = raw.decode("utf-8")
+        self.evidence.add(relative.as_posix())
+        return text
 
     def read_file(self, path, start_line=1, max_lines=120):
         relative = self.policy.check_path(path)

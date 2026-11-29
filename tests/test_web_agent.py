@@ -238,7 +238,7 @@ class WebAgentTests(unittest.TestCase):
 
     def test_extracted_text_truncation_marks_task_partial(self):
         client = self.client([reply([scout_call('fetch_webpage', {'url': URL})]), reply(content='summary')])
-        with patch('omyds.web_tools.fetch_page', return_value=(URL, 'text/plain', 'utf-8', b'A' * 25000)):
+        with patch('omyds.web_tools.fetch_page', return_value=(URL, 'text/plain', 'utf-8', b'A' * 96001)):
             result = run_web_agent(client, {'model': 'test'}, 'read', self.policy, self.ui)
         self.assertEqual(result['status'], 'partial')
 

@@ -67,11 +67,11 @@ def resolve_public(host, port):
 class WebPolicy:
     urls: tuple[str, ...]
     hosts: frozenset[str]
-    max_steps: int = 8
-    max_tool_calls: int = 12
+    max_steps: int = 16
+    max_tool_calls: int = 24
     max_read_bytes: int = 2097152
     max_page_bytes: int = 524288
-    max_context_chars: int = 72000
+    max_context_chars: int = 144000
     max_pages: int = 4
     timeout_seconds: int = 90
 

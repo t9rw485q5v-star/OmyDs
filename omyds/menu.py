@@ -39,15 +39,16 @@ def choose(title, rows):
         return handle
 
     def content():
-        fragments = [('bold', title + '\n')]
+        fragments = [('bold ansiblue', title + '\n')]
         for n, (value, label) in enumerate(rows):
-            fragments.append(('reverse' if n == index else '', '  ' + label + '  ', on_click(value)))
+            marker = ' › ' if n == index else '   '
+            fragments.append(('bold ansiblue' if n == index else '', marker + label, on_click(value)))
             fragments.append(('', '\n'))
-        fragments.append(('italic', '↑↓ 选择   Enter 确定   Esc 返回'))
+        fragments.append(('dim', '↑↓ 选择   Enter 确定   Esc 返回'))
         return FormattedText(fragments)
 
-    app = Application(layout=Layout(Window(FormattedTextControl(content, focusable=True))),
-                      key_bindings=keys, mouse_support=True, full_screen=True)
+    app = Application(layout=Layout(Window(FormattedTextControl(content, focusable=True), height=len(rows) + 2)),
+                      key_bindings=keys, mouse_support=True, full_screen=False, erase_when_done=True)
     return app.run()
 
 
